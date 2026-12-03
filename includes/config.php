@@ -445,6 +445,7 @@ function canUserEditLeadField(string $field_name, $user = null): bool {
         'influencer',
         'meta_campaign_name',
         'status',
+        'status_1',
         'remark_1',
         'tc2_status',
         'tc2_remark',
@@ -452,9 +453,28 @@ function canUserEditLeadField(string $field_name, $user = null): bool {
         'budget',
         'upcoming_follow_up',
         'followup_1',
+        'status_2_date',
+        'status_2',
         'remark_2',
         'followup_2',
+        'status_3_date',
+        'status_3',
         'remark_3',
+        'status_4_date',
+        'status_4',
+        'remark_4',
+        'status_5_date',
+        'status_5',
+        'remark_5',
+        'status_6_date',
+        'status_6',
+        'remark_6',
+        'status_7_date',
+        'status_7',
+        'remark_7',
+        'status_8_date',
+        'status_8',
+        'remark_8',
         'followup_date',
         'follow_up_at',
         'visit_status',
@@ -2781,7 +2801,18 @@ function syncLeadToNetErp(PDO $pdo, int $lead_id, int $user_id): array {
  * Return hex color code for lead status badge and styling.
  */
 function getLeadStatusColor($status) {
-    switch (trim((string)$status)) {
+    $st_key = trim((string)$status);
+    if ($st_key !== '' && function_exists('getStrictLeadStatuses')) {
+        $strict = getStrictLeadStatuses();
+        if (isset($strict[$st_key]['color'])) {
+            return $strict[$st_key]['color'];
+        }
+        $upper_key = strtoupper($st_key);
+        if (isset($strict[$upper_key]['color'])) {
+            return $strict[$upper_key]['color'];
+        }
+    }
+    switch ($st_key) {
         case 'INT':
         case 'Interested':
             return '#16a34a'; // Vibrant Green
@@ -3156,9 +3187,12 @@ if (!function_exists('getStrictLeadStatuses')) {
             'NEW'                   => ['color' => '#0284c7', 'label' => 'New'],
             'INT'                   => ['color' => '#16a34a', 'label' => 'Interested (INT)'],
             'INT_VISIT_DONE'        => ['color' => '#059669', 'label' => 'Visit Done'],
+            'WARM_LEAD'             => ['color' => '#d97706', 'label' => 'Warm Lead'],
+            'OTH_DETAILS_SEND'      => ['color' => '#2563eb', 'label' => 'Details Sent'],
             'NI'                    => ['color' => '#dc2626', 'label' => 'Not Interested (NI)'],
             'NI_FO'                 => ['color' => '#b91c1c', 'label' => 'NI Follow-up'],
             'OS'                    => ['color' => '#475569', 'label' => 'Other Site (OS)'],
+            'OS_API'                => ['color' => '#475569', 'label' => 'Other Site API'],
             'OTH'                   => ['color' => '#6b7280', 'label' => 'Other'],
             'OTH_NOT_PICK'          => ['color' => '#7c3aed', 'label' => 'Not Picked'],
             'OTH_BUSY'              => ['color' => '#4f46e5', 'label' => 'Busy'],
@@ -3169,6 +3203,7 @@ if (!function_exists('getStrictLeadStatuses')) {
             'OTH_CALL_DISCONNECTED' => ['color' => '#e11d48', 'label' => 'Call Disconnected'],
             'OTH_INVALID_NUMBER'    => ['color' => '#9f1239', 'label' => 'Invalid Number'],
             'OTH_OUT_OF_SERVICE'    => ['color' => '#334155', 'label' => 'Out of Service'],
+            'OTH_OOS'               => ['color' => '#334155', 'label' => 'Out of Service (OOS)'],
             'OTH_CALL_FORWARDED'    => ['color' => '#0891b2', 'label' => 'Call Forwarded']
         ];
     }
@@ -3237,6 +3272,24 @@ if (!function_exists('normalizeLeadStatus')) {
             case 'OUT OF STATION':
             case 'OTHER SITE':
                 return 'OS';
+
+            case 'OS API':
+            case 'OS_API':
+                return 'OS_API';
+
+            case 'WARM':
+            case 'WARM LEAD':
+            case 'WARM_LEAD':
+                return 'WARM_LEAD';
+
+            case 'DETAILS SEND':
+            case 'DETAILS SENT':
+            case 'OTH_DETAILS_SEND':
+                return 'OTH_DETAILS_SEND';
+
+            case 'OOS':
+            case 'OTH_OOS':
+                return 'OTH_OOS';
 
             case 'NOT PICKED':
             case 'NOT PICK':
@@ -3914,11 +3967,34 @@ if (!function_exists('ensureLeadColumnsSchema')) {
 
             $needed_columns = [
                 'os_sub_reason'               => "VARCHAR(255) NULL DEFAULT NULL AFTER `status`",
+                'status_1'                    => "VARCHAR(100) NULL DEFAULT NULL AFTER `status`",
+                'site_location'               => "VARCHAR(150) NULL DEFAULT NULL",
                 'budget'                      => "VARCHAR(100) NULL DEFAULT NULL AFTER `site_location`",
                 'upcoming_follow_up'          => "DATETIME NULL DEFAULT NULL AFTER `remark_1`",
                 'followup_date'               => "DATETIME NULL DEFAULT NULL",
                 'followup_1'                  => "DATETIME NULL DEFAULT NULL",
                 'followup_2'                  => "DATETIME NULL DEFAULT NULL",
+                'status_2_date'               => "DATETIME NULL DEFAULT NULL",
+                'status_2'                    => "VARCHAR(100) NULL DEFAULT NULL",
+                'status_3_date'               => "DATETIME NULL DEFAULT NULL",
+                'status_3'                    => "VARCHAR(100) NULL DEFAULT NULL",
+                'status_4_date'               => "DATETIME NULL DEFAULT NULL",
+                'status_4'                    => "VARCHAR(100) NULL DEFAULT NULL",
+                'remark_4'                    => "TEXT NULL DEFAULT NULL",
+                'status_5_date'               => "DATETIME NULL DEFAULT NULL",
+                'status_5'                    => "VARCHAR(100) NULL DEFAULT NULL",
+                'remark_5'                    => "TEXT NULL DEFAULT NULL",
+                'status_6_date'               => "DATETIME NULL DEFAULT NULL",
+                'status_6'                    => "VARCHAR(100) NULL DEFAULT NULL",
+                'remark_6'                    => "TEXT NULL DEFAULT NULL",
+                'status_7_date'               => "DATETIME NULL DEFAULT NULL",
+                'status_7'                    => "VARCHAR(100) NULL DEFAULT NULL",
+                'remark_7'                    => "TEXT NULL DEFAULT NULL",
+                'status_8_date'               => "DATETIME NULL DEFAULT NULL",
+                'status_8'                    => "VARCHAR(100) NULL DEFAULT NULL",
+                'remark_8'                    => "TEXT NULL DEFAULT NULL",
+                'ni_marked_at'                => "DATETIME NULL DEFAULT NULL",
+                'ni_stage_count'              => "INT(11) NULL DEFAULT NULL",
                 'lead_type'                   => "VARCHAR(20) NULL DEFAULT NULL AFTER `meta_campaign_name`",
                 'sales_manager_id'            => "INT(11) NULL DEFAULT NULL AFTER `lead_type`",
                 'salesperson_id'              => "INT(11) NULL DEFAULT NULL",
@@ -3934,8 +4010,12 @@ if (!function_exists('ensureLeadColumnsSchema')) {
                 'final_status_date_manager'   => "DATE NULL DEFAULT NULL AFTER `final_status_manager`"
             ];
 
+            $added_stage_cols = false;
             foreach ($needed_columns as $col_name => $col_def) {
                 if (!in_array($col_name, $cols, true)) {
+                    if (in_array($col_name, ['status_1', 'status_2_date', 'status_3_date', 'ni_marked_at'], true)) {
+                        $added_stage_cols = true;
+                    }
                     try {
                         $pdo->exec("ALTER TABLE `leads` ADD COLUMN `{$col_name}` {$col_def}");
                     } catch (Throwable $alter_err) {
@@ -3945,6 +4025,22 @@ if (!function_exists('ensureLeadColumnsSchema')) {
                         } catch (Throwable $e2) {}
                     }
                 }
+            }
+
+            // One-time safe migration of existing stage data into new 8-stage columns
+            if ($added_stage_cols) {
+                try {
+                    $pdo->exec("UPDATE `leads` SET `status_1` = `status` WHERE `status_1` IS NULL AND `status` IS NOT NULL AND `status` != ''");
+                } catch (Throwable $e_m1) {}
+                try {
+                    $pdo->exec("UPDATE `leads` SET `status_2_date` = `followup_1` WHERE `status_2_date` IS NULL AND `followup_1` IS NOT NULL");
+                } catch (Throwable $e_m2) {}
+                try {
+                    $pdo->exec("UPDATE `leads` SET `status_3_date` = `followup_2` WHERE `status_3_date` IS NULL AND `followup_2` IS NOT NULL");
+                } catch (Throwable $e_m3) {}
+                try {
+                    $pdo->exec("UPDATE `leads` SET `ni_marked_at` = COALESCE(`updated_at`, `created_at`) WHERE `ni_marked_at` IS NULL AND UPPER(TRIM(`status`)) IN ('NI', 'NOT INTERESTED', 'DEAD', 'LOST')");
+                } catch (Throwable $e_m4) {}
             }
 
             // Also ensure users table columns exist
@@ -4347,5 +4443,354 @@ if (!function_exists('syncShuffledLeadsFromNotesToHistory')) {
         } catch (Throwable $e) {
             return 0;
         }
+    }
+}
+
+/**
+ * Compute Not Interested (NI) tracking metrics for a lead:
+ * - Days Taken to Not Interested (from created_at until marked NI)
+ * - Status Count Before Not Interested (after how many stages/updates it was marked NI)
+ */
+if (!function_exists('getNotInterestedTrackingData')) {
+    function getNotInterestedTrackingData(array $lead): array {
+        $stage_statuses = [];
+        $raw_s1 = trim((string)($lead['status_1'] ?? ''));
+        if ($raw_s1 === '') {
+            $raw_s1 = trim((string)($lead['status'] ?? ''));
+        }
+        $stage_statuses[1] = ($raw_s1 !== '') ? normalizeLeadStatus($raw_s1) : '';
+
+        for ($i = 2; $i <= 8; $i++) {
+            $raw_si = trim((string)($lead["status_{$i}"] ?? ''));
+            $stage_statuses[$i] = ($raw_si !== '') ? normalizeLeadStatus($raw_si) : '';
+        }
+
+        $overall_raw = trim((string)($lead['status'] ?? ''));
+        $overall_st = ($overall_raw !== '') ? normalizeLeadStatus($overall_raw) : '';
+
+        // Identify the latest active stage & whether the lead is currently NI
+        $latest_stage = 0;
+        $latest_status = '';
+        for ($i = 8; $i >= 1; $i--) {
+            if ($stage_statuses[$i] !== '' && !($i > 1 && $stage_statuses[$i] === 'NEW')) {
+                $latest_stage = $i;
+                $latest_status = $stage_statuses[$i];
+                break;
+            }
+        }
+
+        $ni_stage = 0;
+        if ($latest_status === 'NI') {
+            $ni_stage = $latest_stage;
+        } elseif ($latest_stage === 0 && $overall_st === 'NI') {
+            $ni_stage = 1;
+        } elseif ($overall_st === 'NI' && $stage_statuses[1] === 'NI') {
+            $ni_stage = 1;
+        } else {
+            // Check if overall status is NI and any stage explicitly holds NI
+            if ($overall_st === 'NI') {
+                for ($i = 8; $i >= 1; $i--) {
+                    if ($stage_statuses[$i] === 'NI') {
+                        $ni_stage = $i;
+                        break;
+                    }
+                }
+                if ($ni_stage === 0) {
+                    $ni_stage = 1;
+                }
+            }
+        }
+
+        $is_ni = ($ni_stage > 0);
+        if (!$is_ni) {
+            return [
+                'is_ni' => false,
+                'ni_stage' => 0,
+                'days_taken' => null,
+                'days_label' => '--',
+                'excel_days' => '',
+                'status_count_before' => null,
+                'stage_label' => ''
+            ];
+        }
+
+        // 1. Calculate Days Taken to Not Interested
+        $created_ts = !empty($lead['created_at']) ? strtotime($lead['created_at']) : 0;
+        $end_ts = 0;
+        if (!empty($lead['ni_marked_at'])) {
+            $end_ts = strtotime($lead['ni_marked_at']);
+        } elseif ($ni_stage >= 2 && !empty($lead["status_{$ni_stage}_date"])) {
+            $end_ts = strtotime($lead["status_{$ni_stage}_date"]);
+        } elseif ($ni_stage === 2 && !empty($lead['followup_1'])) {
+            $end_ts = strtotime($lead['followup_1']);
+        } elseif ($ni_stage === 3 && !empty($lead['followup_2'])) {
+            $end_ts = strtotime($lead['followup_2']);
+        } elseif (!empty($lead['updated_at'])) {
+            $end_ts = strtotime($lead['updated_at']);
+        } else {
+            $end_ts = $created_ts;
+        }
+
+        $days_taken = ($created_ts > 0 && $end_ts >= $created_ts) ? (int)floor(($end_ts - $created_ts) / 86400) : 0;
+
+        // 2. Calculate Status Count Before Not Interested
+        if ($ni_stage >= 2) {
+            $prior_filled = 0;
+            for ($j = 1; $j < $ni_stage; $j++) {
+                $has_rem = !empty(trim((string)($lead["remark_{$j}"] ?? '')));
+                $has_st = ($stage_statuses[$j] !== '');
+                $has_dt = ($j >= 2 && !empty($lead["status_{$j}_date"]))
+                    || ($j === 2 && !empty($lead['followup_1']))
+                    || ($j === 3 && !empty($lead['followup_2']));
+                if ($has_st || $has_rem || $has_dt) {
+                    $prior_filled++;
+                }
+            }
+            $prior_count = max($prior_filled, $ni_stage - 1);
+            $stage_label = "After Status-{$prior_count}";
+        } else {
+            // NI on Stage 1: check if prior follow-up remarks/dates existed (legacy data)
+            $extra_stages = 0;
+            for ($j = 2; $j <= 8; $j++) {
+                $has_rem = !empty(trim((string)($lead["remark_{$j}"] ?? '')));
+                $has_dt = !empty($lead["status_{$j}_date"])
+                    || ($j === 2 && !empty($lead['followup_1']))
+                    || ($j === 3 && !empty($lead['followup_2']));
+                if ($stage_statuses[$j] !== '' || $has_rem || $has_dt) {
+                    $extra_stages++;
+                }
+            }
+            if ($extra_stages > 0) {
+                $prior_count = $extra_stages;
+                $stage_label = "After Status-{$extra_stages}";
+            } elseif (isset($lead['ni_stage_count']) && $lead['ni_stage_count'] !== null && (int)$lead['ni_stage_count'] > 0) {
+                $prior_count = (int)$lead['ni_stage_count'];
+                $stage_label = "After Status-{$prior_count}";
+            } else {
+                $prior_count = 0;
+                $stage_label = "0 (At Status-1)";
+            }
+        }
+
+        return [
+            'is_ni' => true,
+            'ni_stage' => $ni_stage,
+            'days_taken' => $days_taken,
+            'days_label' => $days_taken . ' d',
+            'excel_days' => $days_taken . ' Days',
+            'status_count_before' => $prior_count,
+            'stage_label' => $stage_label
+        ];
+    }
+}
+
+/**
+ * Synchronize overall lead status, active follow-up date, and NI tracking columns
+ * whenever any of the 8-stage fields (status_1..status_8, status_2_date..status_8_date) change.
+ */
+if (!function_exists('syncLeadStageTracking')) {
+    function syncLeadStageTracking(PDO $pdo, int $lead_id): array {
+        if ($lead_id <= 0) {
+            return [];
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT * FROM leads WHERE id = ?");
+            $stmt->execute([$lead_id]);
+            $lead = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$lead) {
+                return [];
+            }
+
+            // Determine latest active status across stages 8 -> 1
+            $latest_status = null;
+            for ($i = 8; $i >= 2; $i--) {
+                $raw = trim((string)($lead["status_{$i}"] ?? ''));
+                if ($raw !== '') {
+                    $norm = normalizeLeadStatus($raw);
+                    if ($norm !== 'NEW') {
+                        $latest_status = $norm;
+                        break;
+                    }
+                }
+            }
+            if ($latest_status === null) {
+                $s1 = trim((string)($lead['status_1'] ?? ''));
+                if ($s1 !== '') {
+                    $latest_status = normalizeLeadStatus($s1);
+                } elseif (!empty(trim((string)($lead['status'] ?? '')))) {
+                    $latest_status = normalizeLeadStatus($lead['status']);
+                }
+            }
+
+            if ($latest_status !== null) {
+                $lead['status'] = $latest_status;
+            }
+
+            // Compute NI tracking
+            $ni_data = getNotInterestedTrackingData($lead);
+            $ni_marked_at = $lead['ni_marked_at'] ?? null;
+            $ni_stage_count = null;
+
+            if ($ni_data['is_ni']) {
+                if (empty($ni_marked_at)) {
+                    $ni_marked_at = date('Y-m-d H:i:s');
+                }
+                $ni_stage_count = (int)$ni_data['status_count_before'];
+            } else {
+                $ni_marked_at = null;
+                $ni_stage_count = null;
+            }
+
+            // Determine active reminder date from stages 8 -> 2 (unless terminal state)
+            $terminal_statuses = [
+                'INT_VISIT_DONE', 'NI', 'OTH_INVALID_NUMBER', 'OTH_OUT_OF_SERVICE', 'OTH_OOS',
+                'OS', 'OS_API', 'Dead', 'Lost', 'Invalid', 'Dropped', 'Not Interested'
+            ];
+            $active_fu = null;
+            if ($latest_status === null || !in_array($latest_status, $terminal_statuses, true)) {
+                for ($i = 8; $i >= 2; $i--) {
+                    if (!empty($lead["status_{$i}_date"])) {
+                        $active_fu = $lead["status_{$i}_date"];
+                        break;
+                    }
+                }
+                if ($active_fu === null) {
+                    $active_fu = !empty($lead['followup_2']) ? $lead['followup_2']
+                        : (!empty($lead['followup_1']) ? $lead['followup_1']
+                        : (!empty($lead['upcoming_follow_up']) ? $lead['upcoming_follow_up'] : null));
+                }
+            }
+
+            $up = $pdo->prepare("
+                UPDATE leads
+                SET status = COALESCE(?, status),
+                    ni_marked_at = ?,
+                    ni_stage_count = ?,
+                    follow_up_at = ?,
+                    followup_date = ?,
+                    upcoming_follow_up = ?
+                WHERE id = ?
+            ");
+            $up->execute([
+                $latest_status,
+                $ni_marked_at,
+                $ni_stage_count,
+                $active_fu,
+                $active_fu,
+                $active_fu,
+                $lead_id
+            ]);
+
+            $lead['ni_marked_at'] = $ni_marked_at;
+            $lead['ni_stage_count'] = $ni_stage_count;
+            return getNotInterestedTrackingData($lead);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+}
+
+/**
+ * Render <th> headers for Stages 2 through 8 (STATUS-X DATE | STATUS-X | REMARK-X)
+ */
+if (!function_exists('renderLeadStageHeadersHtml')) {
+    function renderLeadStageHeadersHtml(): string {
+        $html = '';
+        for ($i = 2; $i <= 8; $i++) {
+            $html .= '<th style="min-width: 150px;">STATUS-' . $i . ' DATE</th>';
+            $html .= '<th style="min-width: 145px;">STATUS-' . $i . '</th>';
+            $html .= '<th style="min-width: 260px;">REMARK-' . $i . '</th>';
+        }
+        return $html;
+    }
+}
+
+/**
+ * Render <td> cells for Stages 2 through 8 across lead tables
+ */
+if (!function_exists('renderLeadStageCellsHtml')) {
+    function renderLeadStageCellsHtml(array $lead, array $user, array $strict_statuses): string {
+        $html = '';
+        $lead_id = (int)($lead['id'] ?? 0);
+
+        for ($i = 2; $i <= 8; $i++) {
+            $date_field = "status_{$i}_date";
+            $stat_field = "status_{$i}";
+            $rem_field  = "remark_{$i}";
+
+            // Fallback to legacy followup_1 / followup_2 for stages 2 and 3
+            $raw_date = $lead[$date_field] ?? '';
+            if (empty($raw_date) && $i === 2 && !empty($lead['followup_1'])) {
+                $raw_date = $lead['followup_1'];
+            } elseif (empty($raw_date) && $i === 3 && !empty($lead['followup_2'])) {
+                $raw_date = $lead['followup_2'];
+            }
+            $date_val = !empty($raw_date) ? date('Y-m-d\TH:i', strtotime($raw_date)) : '';
+
+            $raw_st = trim((string)($lead[$stat_field] ?? ''));
+            $curr_st = ($raw_st !== '') ? normalizeLeadStatus($raw_st) : '';
+            $rem_val = (string)($lead[$rem_field] ?? '');
+
+            // 1. STATUS-X DATE
+            $html .= '<td>';
+            if (!canUserEditLeadField($date_field, $user)) {
+                $html .= '<input type="datetime-local" class="excel-cell-date disabled" value="' . htmlspecialchars($date_val) . '" disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;" title="Read-only">';
+            } else {
+                $html .= '<input type="datetime-local" class="excel-cell-date" data-lead-id="' . $lead_id . '" data-field="' . $date_field . '" value="' . htmlspecialchars($date_val) . '" title="Stage ' . $i . ' Date">';
+            }
+            $html .= '</td>';
+
+            // 2. STATUS-X
+            $html .= '<td>';
+            if (!canUserEditLeadField($stat_field, $user)) {
+                if ($curr_st !== '') {
+                    $st_col = getLeadStatusColor($curr_st);
+                    $html .= '<span class="badge px-2 py-1 text-white font-monospace" style="background-color: ' . $st_col . ' !important; font-size: 11px; font-weight: 700;">' . htmlspecialchars($curr_st) . '</span>';
+                } else {
+                    $html .= '<span class="badge bg-light text-muted border font-monospace px-2 py-0.5" style="font-size: 11px;">-- Blank --</span>';
+                }
+            } else {
+                $sel_style = ($curr_st !== '')
+                    ? 'background-color: ' . getLeadStatusColor($curr_st) . ' !important; color: #ffffff !important; font-weight: 700 !important; border-color: ' . getLeadStatusColor($curr_st) . ' !important;'
+                    : 'background-color: #f8fafc !important; color: #64748b !important; font-weight: 600 !important; border: 1.5px dashed #cbd5e1 !important;';
+                $html .= '<select class="table-inline-status" data-lead-id="' . $lead_id . '" data-field="' . $stat_field . '" data-current-status="' . htmlspecialchars($curr_st) . '" style="' . $sel_style . '">';
+                $html .= '<option value="" style="background-color:#ffffff !important; color:#64748b !important; font-weight:500;" ' . ($curr_st === '' ? 'selected' : '') . '>-- Select Status --</option>';
+                foreach ($strict_statuses as $st_code => $st_data) {
+                    $sel_attr = ($curr_st === $st_code) ? 'selected' : '';
+                    $html .= '<option value="' . htmlspecialchars($st_code) . '" style="background-color:' . $st_data['color'] . ' !important; color:#ffffff !important; font-weight:700;" ' . $sel_attr . '>' . htmlspecialchars($st_code) . '</option>';
+                }
+                $html .= '</select>';
+            }
+            $html .= '</td>';
+
+            // 3. REMARK-X
+            $html .= '<td>';
+            if (!canUserEditLeadField($rem_field, $user)) {
+                $html .= '<textarea class="excel-cell-input excel-cell-remark disabled" rows="2" placeholder="Stage ' . $i . ' remark..." disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;" title="Read-only">' . htmlspecialchars($rem_val) . '</textarea>';
+            } else {
+                $html .= '<textarea class="excel-cell-input excel-cell-remark" data-lead-id="' . $lead_id . '" data-field="' . $rem_field . '" rows="2" placeholder="Stage ' . $i . ' remark..." title="' . htmlspecialchars($rem_val) . '">' . htmlspecialchars($rem_val) . '</textarea>';
+            }
+            $html .= '</td>';
+        }
+
+        return $html;
+    }
+}
+
+/**
+ * Render <td> cell for "Days Taken to Not Interested" (Visible on CRM Dashboard)
+ */
+if (!function_exists('renderDaysTakenToNiCellHtml')) {
+    function renderDaysTakenToNiCellHtml(array $lead): string {
+        $ni = getNotInterestedTrackingData($lead);
+        $lead_id = (int)($lead['id'] ?? 0);
+        if (!$ni['is_ni']) {
+            return '<td class="text-center text-nowrap ni-days-cell" data-lead-id="' . $lead_id . '"><span class="text-muted small">--</span></td>';
+        }
+        $days = (int)$ni['days_taken'];
+        $title = "Marked Not Interested (NI) after {$days} day(s) from lead creation";
+        return '<td class="text-center text-nowrap ni-days-cell" data-lead-id="' . $lead_id . '">'
+             . '<span class="badge bg-danger-subtle text-danger border border-danger rounded-pill px-2 py-1 fw-bold" style="font-size: 11px;" title="' . htmlspecialchars($title) . '">'
+             . '<i class="fa-solid fa-ban me-1" style="font-size: 9px;"></i>' . $days . ' d</span></td>';
     }
 }

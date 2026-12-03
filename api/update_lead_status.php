@@ -39,6 +39,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'INT',
         'NI',
         'OS',
+        'OS_API',
+        'WARM_LEAD',
+        'OTH_DETAILS_SEND',
         'OTH',
         'OTH_NOT_PICK',
         'OTH_BUSY',
@@ -49,6 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'OTH_CALL_DISCONNECTED',
         'OTH_INVALID_NUMBER',
         'OTH_OUT_OF_SERVICE',
+        'OTH_OOS',
         'OTH_CALL_FORWARDED',
         'INT_VISIT_DONE',
         'NI_FO'
@@ -158,6 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $up_stmt = $pdo->prepare("
             UPDATE leads 
             SET status = ?, 
+                status_1 = ?,
                 os_sub_reason = ?,
                 site_location = COALESCE(?, site_location),
                 salesperson_id = ?, 
@@ -177,6 +182,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ");
         $up_stmt->execute([
             $status, 
+            $status,
             ($status === 'OS' ? $os_sub_reason : ($lead['os_sub_reason'] ?? null)),
             $final_site_loc,
             $sales_id, 
@@ -194,6 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $lead_id
         ]);
 
+        $is_senior_tc = function_exists('isSeniorTelecaller') && isSeniorTelecaller($user);
         if (in_array($status, ['INT', 'INT_VISIT_DONE']) && $is_senior_tc && (int)($lead['telecaller_id'] ?? 0) !== $user_id) {
             $pdo->prepare("UPDATE leads SET telecaller_id = ?, updated_at = NOW() WHERE id = ?")->execute([$user_id, $lead_id]);
             try {
@@ -202,9 +209,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch(Throwable $e) {}
         }
 
-        if (in_array($status, ['NI', 'OTH_NOT_PICK', 'Dead', 'Lost', 'Invalid', 'OS', 'Dropped', 'Not Interested', 'OTH_BUSY', 'OTH_SWITCH_OFF'])) {
+        if (in_array($status, ['NI', 'OTH_NOT_PICK', 'Dead', 'Lost', 'Invalid', 'OS', 'OS_API', 'Dropped', 'Not Interested', 'OTH_BUSY', 'OTH_SWITCH_OFF', 'OTH_OOS'])) {
             $pdo->prepare("UPDATE leads SET site_visit_status = 'None', visit_done = 'No', visit_status = 'No', upcoming_follow_up = NULL WHERE id = ?")->execute([$lead_id]);
         }
+
+        // Sync NI tracking & multi-stage state
+        $ni_tracking = function_exists('syncLeadStageTracking') ? syncLeadStageTracking($pdo, $lead_id) : [];
 
         // Construct activity log
         if ($status === 'OS' && !empty($os_sub_reason)) {
@@ -255,10 +265,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'OTH_INCOMING_OFF': $badge_class = 'bg-secondary text-white'; $badge_icon = 'fa-phone-slash'; break;
             case 'OTH_CALL_DISCONNECTED': $badge_class = 'bg-danger text-white'; $badge_icon = 'fa-phone-slash'; break;
             case 'OTH_INVALID_NUMBER': $badge_class = 'badge-wrong'; $badge_icon = 'fa-triangle-exclamation'; break;
-            case 'OTH_OUT_OF_SERVICE': $badge_class = 'bg-dark text-white'; $badge_icon = 'fa-ban'; break;
+            case 'OTH_OUT_OF_SERVICE':
+            case 'OTH_OOS': $badge_class = 'bg-dark text-white'; $badge_icon = 'fa-ban'; break;
             case 'OTH_CALL_FORWARDED': $badge_class = 'bg-info text-dark'; $badge_icon = 'fa-share'; break;
             case 'INT_VISIT_DONE': $badge_class = 'badge-sv-done'; $badge_icon = 'fa-calendar-check'; break;
             case 'NI_FO': $badge_class = 'badge-followup'; $badge_icon = 'fa-clock'; break;
+            case 'OS_API': $badge_class = 'bg-dark text-white'; $badge_icon = 'fa-plane-departure'; break;
+            case 'WARM_LEAD': $badge_class = 'bg-warning text-dark'; $badge_icon = 'fa-fire'; break;
+            case 'OTH_DETAILS_SEND': $badge_class = 'bg-primary text-white'; $badge_icon = 'fa-paper-plane'; break;
         }
 
         // Log user activity audit
@@ -272,7 +286,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'site_location' => $final_site_loc,
             'badge_class'   => $badge_class,
             'badge_icon'    => $badge_icon,
-            'lead_id'       => $lead_id
+            'lead_id'       => $lead_id,
+            'ni_tracking'   => $ni_tracking
         ]);
         exit;
 

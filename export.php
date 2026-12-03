@@ -19,6 +19,10 @@ if (!isLoggedIn()) {
     redirect('login.php');
 }
 
+if (function_exists('ensureLeadColumnsSchema')) {
+    ensureLeadColumnsSchema($pdo);
+}
+
 $user = getUser();
 $role = $user['role'];
 $user_id = $user['id'];
@@ -177,7 +181,7 @@ if ($status_filter !== '' && !in_array($status_filter, ['site_visit', 'site_visi
 
 // Site Visits Filter (Completed vs Scheduled vs All)
 if ($site_visit_filter) {
-    $sv_non_visit = "l.status NOT IN ('NI', 'OTH_NOT_PICK', 'OTH_BUSY', 'OTH_SWITCH_OFF', 'OTH_NETWORK_ISSUE', 'OTH_CALL_BACK', 'OTH_INCOMING_OFF', 'OTH_CALL_DISCONNECTED', 'OTH_INVALID_NUMBER', 'OTH_OUT_OF_SERVICE', 'OTH_CALL_FORWARDED', 'NI_FO', 'Dead', 'Lost', 'Invalid', 'Dropped', 'Not Interested', 'OS', 'NEW', 'New', 'OTH')";
+    $sv_non_visit = "l.status NOT IN ('NI', 'OTH_NOT_PICK', 'OTH_BUSY', 'OTH_SWITCH_OFF', 'OTH_NETWORK_ISSUE', 'OTH_CALL_BACK', 'OTH_INCOMING_OFF', 'OTH_CALL_DISCONNECTED', 'OTH_INVALID_NUMBER', 'OTH_OUT_OF_SERVICE', 'OTH_OOS', 'OTH_CALL_FORWARDED', 'NI_FO', 'Dead', 'Lost', 'Invalid', 'Dropped', 'Not Interested', 'OS', 'OS_API', 'NEW', 'New', 'OTH')";
     if ($site_visit_param === 'completed' || $site_visit_param === 'done') {
         $query .= " AND (
             l.status IN ('Site Visit Done', 'INT_VISIT_DONE')
@@ -287,24 +291,31 @@ $output = fopen("php://output", "w");
 // Output UTF-8 BOM for Excel compatibility
 fputs($output, $bom = chr(0xEF) . chr(0xBB) . chr(0xBF));
 
-// Write headers matching table layout with TC-2 separate columns
-fputcsv($output, [
+// Write headers matching updated 8-stage reporting format & NI tracking columns
+$export_headers = [
     'DATE', 'SOURCE', 'LEAD CODE', 'CAMPAIGN NAME', 'CITY', 'NAME', 'CONTACT', 
-    'TELECALLER', 'STATUS-1', 'REMARK 1', 'TC-2 NAME', 'TC-2 STATUS', 'TC-2 REMARK', 
-    'SITE LOCATION', 'BUDGET', 'UPCOMING_FOLLOW-UP', 'FOLLOWUP 1', 'REMARK 2', 
-    'FOLLOWUP 2', 'REMARK-3', 'DAYS', 'VISIT(EXPECTED VISIT DATE)', 'VISIT DATE', 'VISIT DONE', 
+    'TELECALLER', 'STATUS-1', 'REMARK-1', 'TC-2 NAME', 'TC-2 STATUS', 'TC-2 REMARK', 
+    'SITE LOCATION', 'BUDGET'
+];
+for ($si = 2; $si <= 8; $si++) {
+    $export_headers[] = "STATUS-{$si} DATE";
+    $export_headers[] = "STATUS-{$si}";
+    $export_headers[] = "REMARK-{$si}";
+}
+$export_headers = array_merge($export_headers, [
+    'DAYS', 'DAYS TAKEN TO NOT INTERESTED', 'STATUS COUNT BEFORE NOT INTERESTED',
+    'VISIT(EXPECTED VISIT DATE)', 'VISIT DATE', 'VISIT DONE', 
     'TEAM_HEAD', 'MANAGER _NAME', 'VISIT_DONE_BY', 'VISIT REMARK', 
     'HAPPY_CALLING_DATE', 'HAPPY_CALLING_STATUS', 'HAPPY_CALLING_REMARK', 
     'BOOKING DATE', 'NAME ON BOOKING FORM', 'FINAL_STATUS(MANAGER)', 'FINAL_STATUS_DATE(MANAGER)', 
     'UNIT NUMBER', 'AREA', 'REG DATE', 'REG STATUS'
 ]);
+fputcsv($output, $export_headers);
 
 foreach ($leads as $row) {
     $days_count = max(0, (int)floor((time() - strtotime($row['created_at'])) / 86400));
     $lead_code  = getLeadCode($row);
-    $upfu = !empty($row['upcoming_follow_up']) ? $row['upcoming_follow_up'] : (!empty($row['follow_up_at']) ? $row['follow_up_at'] : '');
-    $fu1 = !empty($row['followup_1']) ? $row['followup_1'] : '';
-    $fu2 = $row['followup_2'] ?? '';
+    $ni_tracking = function_exists('getNotInterestedTrackingData') ? getNotInterestedTrackingData($row) : ['excel_days' => '', 'stage_label' => ''];
 
     // VISIT (EXPECTED VISIT DATE) clean date formatting
     $raw_v_stat = !empty($row['visit_status']) ? trim((string)$row['visit_status']) : '';
@@ -338,14 +349,15 @@ foreach ($leads as $row) {
         $tc2_rem_out    = !empty($row['remark_1']) ? $row['remark_1'] : ($sh['new_remarks'] ?? '');
     } else {
         $tc1_name_out   = $row['telecaller_name'] ?? 'Unassigned';
-        $tc1_status_out = normalizeLeadStatus($row['status']);
+        $raw_s1 = trim((string)(!empty($row['status_1']) ? $row['status_1'] : ($row['status'] ?? '')));
+        $tc1_status_out = normalizeLeadStatus($raw_s1);
         $r1_out         = $row['remark_1'] ?? '';
         $tc2_name_out   = '';
         $tc2_status_out = '';
         $tc2_rem_out    = '';
     }
 
-    fputcsv($output, [
+    $csv_row = [
         date('d-m-Y', strtotime($row['created_at'])),
         $row['source'] ?? '',
         $lead_code,
@@ -360,13 +372,29 @@ foreach ($leads as $row) {
         $tc2_status_out,
         $tc2_rem_out,
         $site_loc_out,
-        (string)($row['budget'] ?? ''),
-        $upfu,
-        $fu1,
-        $row['remark_2'] ?? '',
-        $fu2,
-        $row['remark_3'] ?? '',
+        (string)($row['budget'] ?? '')
+    ];
+
+    for ($si = 2; $si <= 8; $si++) {
+        $s_date = $row["status_{$si}_date"] ?? '';
+        if (empty($s_date) && $si === 2 && !empty($row['followup_1'])) {
+            $s_date = $row['followup_1'];
+        } elseif (empty($s_date) && $si === 3 && !empty($row['followup_2'])) {
+            $s_date = $row['followup_2'];
+        }
+        $s_stat_raw = trim((string)($row["status_{$si}"] ?? ''));
+        $s_stat = ($s_stat_raw !== '') ? normalizeLeadStatus($s_stat_raw) : '';
+        $s_rem  = $row["remark_{$si}"] ?? '';
+
+        $csv_row[] = $s_date;
+        $csv_row[] = $s_stat;
+        $csv_row[] = $s_rem;
+    }
+
+    $csv_row = array_merge($csv_row, [
         $days_count . ' Days',
+        $ni_tracking['excel_days'],
+        $ni_tracking['stage_label'],
         $v_stat,
         $v_date,
         $v_done,
@@ -386,6 +414,8 @@ foreach ($leads as $row) {
         $row['registry_date'] ?? '',
         $row['registry_status'] ?? 'Pending'
     ]);
+
+    fputcsv($output, $csv_row);
 }
 
 fclose($output);

@@ -27,6 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $allowed_fields = [
         'name',
         'status',
+        'status_1',
         'campaign_number',
         'influencer',
         'city',
@@ -35,9 +36,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'upcoming_follow_up',
         'remark_1',
         'followup_1',
+        'status_2_date',
+        'status_2',
         'remark_2',
         'followup_2',
+        'status_3_date',
+        'status_3',
         'remark_3',
+        'status_4_date',
+        'status_4',
+        'remark_4',
+        'status_5_date',
+        'status_5',
+        'remark_5',
+        'status_6_date',
+        'status_6',
+        'remark_6',
+        'status_7_date',
+        'status_7',
+        'remark_7',
+        'status_8_date',
+        'status_8',
+        'remark_8',
         'visit_status',
         'visit_date',
         'visit_done',
@@ -162,6 +182,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'upcoming_follow_up',
         'followup_1',
         'followup_2',
+        'status_2_date',
+        'status_3_date',
+        'status_4_date',
+        'status_5_date',
+        'status_6_date',
+        'status_7_date',
+        'status_8_date',
         'followup_date',
         'follow_up_at',
         'visit_date',
@@ -184,7 +211,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $db_value = ($field_value === '') ? null : $field_value;
     }
 
-    if ($field_name === 'status' && $db_value !== null) {
+    $stage_status_fields = ['status', 'status_1', 'status_2', 'status_3', 'status_4', 'status_5', 'status_6', 'status_7', 'status_8'];
+    if (in_array($field_name, $stage_status_fields, true) && $db_value !== null) {
         $db_value = normalizeLeadStatus($db_value);
     }
 
@@ -268,27 +296,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $up_stmt = $pdo->prepare("UPDATE leads SET `{$field_name}` = ?, updated_at = NOW() WHERE id = ?");
         $up_stmt->execute([$db_value, $lead_id]);
 
-        // Sync auxiliary fields
-        if (in_array($field_name, ['upcoming_follow_up', 'followup_date', 'follow_up_at', 'followup_1', 'followup_2'], true)) {
-            if (!empty($db_value)) {
-                // When a telecaller/admin schedules this follow-up, it becomes the active reminder
-                $pdo->prepare("UPDATE leads SET follow_up_at = ?, followup_date = ?, upcoming_follow_up = ? WHERE id = ?")->execute([$db_value, $db_value, $db_value, $lead_id]);
-            } else {
-                // If this specific follow-up date was cleared, pick whichever remaining follow-up date exists
-                $f_check = $pdo->prepare("SELECT followup_2, followup_1, upcoming_follow_up, followup_date, follow_up_at FROM leads WHERE id = ?");
-                $f_check->execute([$lead_id]);
-                $f_vals = $f_check->fetch(PDO::FETCH_ASSOC);
+        if ($field_name === 'status') {
+            $pdo->prepare("UPDATE leads SET status_1 = ? WHERE id = ?")->execute([$db_value, $lead_id]);
+        }
 
-                $active_fu = !empty($f_vals['upcoming_follow_up']) ? $f_vals['upcoming_follow_up'] : (!empty($f_vals['followup_date']) ? $f_vals['followup_date'] : (!empty($f_vals['follow_up_at']) ? $f_vals['follow_up_at'] : (!empty($f_vals['followup_2']) ? $f_vals['followup_2'] : (!empty($f_vals['followup_1']) ? $f_vals['followup_1'] : null))));
-
-                $pdo->prepare("UPDATE leads SET follow_up_at = ?, followup_date = ?, upcoming_follow_up = ? WHERE id = ?")->execute([$active_fu, $active_fu, $active_fu, $lead_id]);
+        // Sync auxiliary follow-up fields for legacy & 8-stage date columns
+        $all_fu_date_fields = [
+            'upcoming_follow_up', 'followup_date', 'follow_up_at', 'followup_1', 'followup_2',
+            'status_2_date', 'status_3_date', 'status_4_date', 'status_5_date', 'status_6_date', 'status_7_date', 'status_8_date'
+        ];
+        if (in_array($field_name, $all_fu_date_fields, true)) {
+            if ($field_name === 'status_2_date') {
+                $pdo->prepare("UPDATE leads SET followup_1 = ? WHERE id = ?")->execute([$db_value, $lead_id]);
+            } elseif ($field_name === 'status_3_date') {
+                $pdo->prepare("UPDATE leads SET followup_2 = ? WHERE id = ?")->execute([$db_value, $lead_id]);
+            } elseif ($field_name === 'followup_1') {
+                $pdo->prepare("UPDATE leads SET status_2_date = ? WHERE id = ?")->execute([$db_value, $lead_id]);
+            } elseif ($field_name === 'followup_2') {
+                $pdo->prepare("UPDATE leads SET status_3_date = ? WHERE id = ?")->execute([$db_value, $lead_id]);
             }
 
             // Log note for transparency in lead history
             try {
                 $user_display_name = $user['name'] ?? 'User';
                 $fu_formatted = !empty($db_value) ? date('d M Y, h:i A', strtotime($db_value)) : 'Cleared';
-                $log_note = "⏰ Follow-up rescheduled to {$fu_formatted} by {$user_display_name}";
+                $stage_lbl = strtoupper(str_replace('_', ' ', $field_name));
+                $log_note = "⏰ {$stage_lbl} updated to {$fu_formatted} by {$user_display_name}";
                 $pdo->prepare("INSERT INTO lead_notes (lead_id, user_id, note, created_at) VALUES (?, ?, ?, NOW())")->execute([$lead_id, $user_id, $log_note]);
             } catch (Throwable $e_log) {}
         }
@@ -325,7 +358,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("INSERT INTO lead_notes (lead_id, user_id, note, created_at) VALUES (?, ?, ?, NOW())")->execute([$lead_id, $user_id, $p_note]);
             } catch (Throwable $e) {}
         }
-        if ($field_name === 'status' && in_array($db_value, ['INT', 'INT_VISIT_DONE'])) {
+        $is_stage_status_field = in_array($field_name, ['status', 'status_1', 'status_2', 'status_3', 'status_4', 'status_5', 'status_6', 'status_7', 'status_8'], true);
+        if ($is_stage_status_field && in_array($db_value, ['INT', 'INT_VISIT_DONE'], true)) {
+            $is_senior_tc = function_exists('isSeniorTelecaller') && isSeniorTelecaller($user);
             if ($is_senior_tc && (int)($lead['telecaller_id'] ?? 0) !== $user_id) {
                 $pdo->prepare("UPDATE leads SET telecaller_id = ?, updated_at = NOW() WHERE id = ?")->execute([$user_id, $lead_id]);
                 try {
@@ -334,7 +369,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch(Throwable $e) {}
             }
         }
-        if ($field_name === 'status' && in_array($db_value, ['INT_VISIT_DONE', 'NI', 'OTH_NOT_PICK', 'OTH_BUSY', 'OTH_SWITCH_OFF', 'OTH_NETWORK_ISSUE', 'OTH_CALL_BACK', 'OTH_INCOMING_OFF', 'OTH_CALL_DISCONNECTED', 'OTH_INVALID_NUMBER', 'OTH_OUT_OF_SERVICE', 'OTH_CALL_FORWARDED', 'NI_FO', 'Dead', 'Lost', 'Invalid', 'OS', 'Dropped', 'Not Interested'])) {
+        if ($is_stage_status_field && in_array($db_value, ['INT_VISIT_DONE', 'NI', 'OTH_NOT_PICK', 'OTH_BUSY', 'OTH_SWITCH_OFF', 'OTH_NETWORK_ISSUE', 'OTH_CALL_BACK', 'OTH_INCOMING_OFF', 'OTH_CALL_DISCONNECTED', 'OTH_INVALID_NUMBER', 'OTH_OUT_OF_SERVICE', 'OTH_OOS', 'OTH_CALL_FORWARDED', 'NI_FO', 'Dead', 'Lost', 'Invalid', 'OS', 'OS_API', 'Dropped', 'Not Interested'], true)) {
             if ($db_value === 'INT_VISIT_DONE') {
                 $pdo->prepare("UPDATE leads SET site_visit_status = 'Completed', visit_done = 'YES', visit_status = 'Done', follow_up_at = NULL, followup_date = NULL, upcoming_follow_up = NULL WHERE id = ?")->execute([$lead_id]);
             } else {
@@ -393,10 +428,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($new_st) {
-                    $pdo->prepare("UPDATE leads SET status = ? WHERE id = ?")->execute([$new_st, $lead_id]);
+                    $pdo->prepare("UPDATE leads SET status = ?, status_1 = COALESCE(NULLIF(status_1, ''), ?) WHERE id = ?")->execute([$new_st, $new_st, $lead_id]);
                 }
             }
         }
+
+        // Sync 8-stage status, reminders & NI tracking columns
+        $ni_tracking = function_exists('syncLeadStageTracking') ? syncLeadStageTracking($pdo, $lead_id) : [];
 
         // Keep shuffled_leads_history in sync for Telecaller 2
         if (in_array($field_name, ['remark_1', 'remark_2', 'status']) && !empty($db_value)) {
@@ -411,7 +449,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Add history log note for significant updates
         $label = ucwords(str_replace('_', ' ', $field_name));
-        if (in_array($field_name, ['status', 'remark_1', 'followup_1', 'remark_2', 'followup_2', 'remark_3', 'visit_done', 'visit_remark', 'registry_status', 'booking_date']) && !empty($db_value)) {
+        $loggable_fields = [
+            'status', 'status_1', 'remark_1',
+            'followup_1', 'status_2_date', 'status_2', 'remark_2',
+            'followup_2', 'status_3_date', 'status_3', 'remark_3',
+            'status_4_date', 'status_4', 'remark_4',
+            'status_5_date', 'status_5', 'remark_5',
+            'status_6_date', 'status_6', 'remark_6',
+            'status_7_date', 'status_7', 'remark_7',
+            'status_8_date', 'status_8', 'remark_8',
+            'visit_done', 'visit_remark', 'registry_status', 'booking_date'
+        ];
+        if (in_array($field_name, $loggable_fields, true) && !in_array($field_name, $all_fu_date_fields, true) && !empty($db_value)) {
             $log_text = "Updated {$label}: " . $db_value;
             $note_stmt = $pdo->prepare("INSERT INTO lead_notes (lead_id, user_id, note, created_at) VALUES (?, ?, ?, NOW())");
             $note_stmt->execute([$lead_id, $user_id, $log_text]);
@@ -420,7 +469,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Badge data if status was updated
         $badge_class = 'bg-secondary';
         $badge_icon = 'fa-tag';
-        if ($field_name === 'status') {
+        if ($is_stage_status_field) {
             switch($db_value) {
                 case 'INT': $badge_class = 'badge-progress'; $badge_icon = 'fa-comments'; break;
                 case 'NI': $badge_class = 'badge-notinterested'; $badge_icon = 'fa-ban'; break;
@@ -434,10 +483,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 case 'OTH_INCOMING_OFF': $badge_class = 'bg-secondary text-white'; $badge_icon = 'fa-phone-slash'; break;
                 case 'OTH_CALL_DISCONNECTED': $badge_class = 'bg-danger text-white'; $badge_icon = 'fa-phone-slash'; break;
                 case 'OTH_INVALID_NUMBER': $badge_class = 'badge-wrong'; $badge_icon = 'fa-triangle-exclamation'; break;
-                case 'OTH_OUT_OF_SERVICE': $badge_class = 'bg-dark text-white'; $badge_icon = 'fa-ban'; break;
+                case 'OTH_OUT_OF_SERVICE':
+                case 'OTH_OOS': $badge_class = 'bg-dark text-white'; $badge_icon = 'fa-ban'; break;
                 case 'OTH_CALL_FORWARDED': $badge_class = 'bg-info text-dark'; $badge_icon = 'fa-share'; break;
                 case 'INT_VISIT_DONE': $badge_class = 'badge-sv-done'; $badge_icon = 'fa-calendar-check'; break;
                 case 'NI_FO': $badge_class = 'badge-followup'; $badge_icon = 'fa-clock'; break;
+                case 'OS_API': $badge_class = 'bg-dark text-white'; $badge_icon = 'fa-plane-departure'; break;
+                case 'WARM_LEAD': $badge_class = 'bg-warning text-dark'; $badge_icon = 'fa-fire'; break;
+                case 'OTH_DETAILS_SEND': $badge_class = 'bg-primary text-white'; $badge_icon = 'fa-paper-plane'; break;
             }
         }
 
@@ -450,7 +503,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'field_value' => $db_value,
             'lead_id'     => $lead_id,
             'badge_class' => $badge_class,
-            'badge_icon'  => $badge_icon
+            'badge_icon'  => $badge_icon,
+            'ni_tracking' => $ni_tracking
         ]);
         exit;
 

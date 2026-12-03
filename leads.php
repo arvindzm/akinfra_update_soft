@@ -5,6 +5,10 @@ if (!isLoggedIn() || getUser()['role'] !== 'admin') {
     redirect('index.php');
 }
 
+if (function_exists('ensureLeadColumnsSchema')) {
+    ensureLeadColumnsSchema($pdo);
+}
+
 // Handle Manual Lead Addition
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add_lead_manual') {
     $name    = trim($_POST['name']);
@@ -400,7 +404,7 @@ if ($status_filter !== '' && !in_array($status_filter, ['site_visit', 'site_visi
 
 // 1. Site Visits Filter (Completed vs Scheduled vs All - matching leaderboard & site visits hub)
 if ($site_visit_filter) {
-    $sv_non_visit = "l.status NOT IN ('NI', 'OTH_NOT_PICK', 'OTH_BUSY', 'OTH_SWITCH_OFF', 'OTH_NETWORK_ISSUE', 'OTH_CALL_BACK', 'OTH_INCOMING_OFF', 'OTH_CALL_DISCONNECTED', 'OTH_INVALID_NUMBER', 'OTH_OUT_OF_SERVICE', 'OTH_CALL_FORWARDED', 'NI_FO', 'Dead', 'Lost', 'Invalid', 'Dropped', 'Not Interested', 'OS', 'NEW', 'New', 'OTH')";
+    $sv_non_visit = "l.status NOT IN ('NI', 'OTH_NOT_PICK', 'OTH_BUSY', 'OTH_SWITCH_OFF', 'OTH_NETWORK_ISSUE', 'OTH_CALL_BACK', 'OTH_INCOMING_OFF', 'OTH_CALL_DISCONNECTED', 'OTH_INVALID_NUMBER', 'OTH_OUT_OF_SERVICE', 'OTH_OOS', 'OTH_CALL_FORWARDED', 'NI_FO', 'Dead', 'Lost', 'Invalid', 'Dropped', 'Not Interested', 'OS', 'OS_API', 'NEW', 'New', 'OTH')";
     if ($site_visit_param === 'completed' || $site_visit_param === 'done') {
         $query .= " AND (
             l.status IN ('Site Visit Done', 'INT_VISIT_DONE')
@@ -1033,7 +1037,7 @@ $budget_list = getBudgetsList($pdo);
                                         <i class="fa-solid fa-map-pin me-0.5"></i>OS Sites
                                     </button>
                                 </th>
-                                <th style="min-width: 280px;" class="bg-maroon-subtle">REMARK 1</th>
+                                <th style="min-width: 280px;" class="bg-maroon-subtle">REMARK-1</th>
                                 <th style="min-width: 145px; background-color: rgba(22, 163, 74, 0.08);"><i class="fa-solid fa-user-check text-success me-1"></i>TC-2 NAME</th>
                                 <th style="min-width: 145px; background-color: rgba(22, 163, 74, 0.08);"><i class="fa-solid fa-tag text-success me-1"></i>TC-2 STATUS</th>
                                 <th style="min-width: 260px; background-color: rgba(22, 163, 74, 0.08);"><i class="fa-solid fa-comment-dots text-success me-1"></i>TC-2 REMARK</th>
@@ -1051,12 +1055,9 @@ $budget_list = getBudgetsList($pdo);
                                     </button>
                                     <?php endif; ?>
                                 </th>
-                                <th style="min-width: 150px;">UPCOMING_FOLLOW-UP</th>
-                                <th style="min-width: 150px;">FOLLOWUP 1</th>
-                                <th style="min-width: 280px;">REMARK 2</th>
-                                <th style="min-width: 150px;">FOLLOWUP 2</th>
-                                <th style="min-width: 280px;">REMARK-3</th>
+                                <?php echo renderLeadStageHeadersHtml(); ?>
                                 <th style="min-width: 75px;">DAYS</th>
+                                <th style="min-width: 155px;" title="Total days taken from lead creation until marked Not Interested (NI)">DAYS TAKEN TO NOT INTERESTED</th>
                                 <th style="min-width: 150px;">VISIT(EXPECTED VISIT DATE)</th>
                                 <th style="min-width: 150px;">VISIT DATE</th>
                                 <th style="min-width: 105px;">VISIT DONE</th>
@@ -1306,7 +1307,7 @@ $budget_list = getBudgetsList($pdo);
                                     <?php else: ?>
                                         <?php
                                         $strict_statuses = getStrictLeadStatuses();
-                                        $raw_st = trim((string)($lead['status'] ?? ''));
+                                        $raw_st = trim((string)(!empty($lead['status_1']) ? $lead['status_1'] : ($lead['status'] ?? '')));
                                         $curr_st = normalizeLeadStatus($raw_st);
                                         ?>
                                         <select class="table-inline-status" data-lead-id="<?php echo $lead['id']; ?>" data-field="status" data-current-status="<?php echo htmlspecialchars($curr_st); ?>" style="<?php echo ($curr_st !== '') ? 'background-color: ' . getLeadStatusColor($curr_st) . ' !important; color: #ffffff !important; font-weight: 700 !important; border-color: ' . getLeadStatusColor($curr_st) . ' !important;' : 'background-color: #f8fafc !important; color: #64748b !important; font-weight: 600 !important; border: 1.5px dashed #cbd5e1 !important;'; ?>">
@@ -1455,30 +1456,8 @@ $budget_list = getBudgetsList($pdo);
                                     </select>
                                 </td>
 
-                                <!-- 11. UPCOMING_FOLLOW-UP -->
-                                <td>
-                                    <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $lead['id']; ?>" data-field="upcoming_follow_up" value="<?php echo $upfu_val; ?>">
-                                </td>
-
-                                <!-- 12. FOLLOWUP 1 -->
-                                <td>
-                                    <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $lead['id']; ?>" data-field="followup_1" value="<?php echo $fu1_val; ?>">
-                                </td>
-
-                                <!-- 13. REMARK 2 -->
-                                <td>
-                                    <textarea class="excel-cell-input excel-cell-remark" data-lead-id="<?php echo $lead['id']; ?>" data-field="remark_2" rows="2" placeholder="Stage 2 remark..." title="<?php echo htmlspecialchars($lead['remark_2'] ?? ''); ?>"><?php echo htmlspecialchars($lead['remark_2'] ?? ''); ?></textarea>
-                                </td>
-
-                                <!-- 14. FOLLOWUP 2 -->
-                                <td>
-                                    <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $lead['id']; ?>" data-field="followup_2" value="<?php echo $fu2_val; ?>">
-                                </td>
-
-                                <!-- 15. REMARK-3 -->
-                                <td>
-                                    <textarea class="excel-cell-input excel-cell-remark" data-lead-id="<?php echo $lead['id']; ?>" data-field="remark_3" rows="2" placeholder="Stage 3 remark..." title="<?php echo htmlspecialchars($lead['remark_3'] ?? ''); ?>"><?php echo htmlspecialchars($lead['remark_3'] ?? ''); ?></textarea>
-                                </td>
+                                <!-- STAGES 2 TO 8 (STATUS-X DATE | STATUS-X | REMARK-X) -->
+                                <?php echo renderLeadStageCellsHtml($lead, getUser(), getStrictLeadStatuses()); ?>
 
                                 <!-- 16. DAYS -->
                                 <td class="text-center text-nowrap">
@@ -1486,6 +1465,9 @@ $budget_list = getBudgetsList($pdo);
                                         <?php echo $days_elapsed; ?> d
                                     </span>
                                 </td>
+
+                                <!-- 16B. DAYS TAKEN TO NOT INTERESTED -->
+                                <?php echo renderDaysTakenToNiCellHtml($lead); ?>
 
                                 <!-- 17. VISIT(EXPECTED VISIT DATE) -->
                                 <td>
@@ -1784,7 +1766,7 @@ $budget_list = getBudgetsList($pdo);
                             </tr>
                             <?php endforeach; ?>
                             <?php if(count($leads) == 0): ?>
-                            <tr><td colspan="27" class="text-center py-5 text-muted">No leads found matching your search or filters.</td></tr>
+                            <tr><td colspan="60" class="text-center py-5 text-muted">No leads found matching your search or filters.</td></tr>
                             <?php endif; ?>
                         </tbody>
                     </table>

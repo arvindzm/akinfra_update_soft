@@ -39,8 +39,13 @@ try {
 } catch (Throwable $e_ucols) {}
 
 // Dynamic follow-up timestamp expression based on columns present in DB (Latest active follow-up takes priority)
+$fu_priority_cols = [
+    'follow_up_at', 'followup_date', 'upcoming_follow_up',
+    'status_8_date', 'status_7_date', 'status_6_date', 'status_5_date',
+    'status_4_date', 'status_3_date', 'status_2_date', 'followup_2', 'followup_1'
+];
 $fu_cols = [];
-foreach (['follow_up_at', 'followup_date', 'followup_2', 'followup_1', 'upcoming_follow_up'] as $col) {
+foreach ($fu_priority_cols as $col) {
     if (in_array($col, $lead_cols, true)) {
         $fu_cols[] = $col;
     }
@@ -48,7 +53,7 @@ foreach (['follow_up_at', 'followup_date', 'followup_2', 'followup_1', 'upcoming
 $fu_expr = !empty($fu_cols) ? "COALESCE(" . implode(", ", $fu_cols) . ")" : "created_at";
 
 $fu_l_cols = [];
-foreach (['follow_up_at', 'followup_date', 'followup_2', 'followup_1', 'upcoming_follow_up'] as $col) {
+foreach ($fu_priority_cols as $col) {
     if (in_array($col, $lead_cols, true)) {
         $fu_l_cols[] = "l." . $col;
     }
@@ -465,7 +470,7 @@ if ($role === 'admin' || $role === 'sales_manager') {
                                         <i class="fa-solid fa-map-pin me-0.5"></i>OS Sites
                                     </button>
                                 </th>
-                                <th style="min-width: 280px;" class="bg-maroon-subtle">REMARK 1</th>
+                                <th style="min-width: 280px;" class="bg-maroon-subtle">REMARK-1</th>
                                 <th style="min-width: 150px;" class="text-nowrap">
                                     SITE LOCATION
                                     <button type="button" class="btn btn-xs btn-outline-light ms-1 px-1.5 py-0.5 border-opacity-50 btn-open-site-locations-modal" title="Add / Manage Site Locations" style="font-size: 10px; border-radius: 4px; line-height: 1.2; vertical-align: middle;">
@@ -480,18 +485,16 @@ if ($role === 'admin' || $role === 'sales_manager') {
                                     </button>
                                     <?php endif; ?>
                                 </th>
-                                <th style="min-width: 150px;">UPCOMING_FOLLOW-UP</th>
-                                <th style="min-width: 150px;">FOLLOWUP 1</th>
-                                <th style="min-width: 280px;">REMARK 2</th>
-                                <th style="min-width: 150px;">FOLLOWUP 2</th>
-                                <th style="min-width: 280px;">REMARK-3</th>
+                                <?php echo renderLeadStageHeadersHtml(); ?>
+                                <th style="min-width: 75px;">DAYS</th>
+                                <th style="min-width: 155px;" title="Total days taken from lead creation until marked Not Interested (NI)">DAYS TAKEN TO NOT INTERESTED</th>
                                 <th style="min-width: 110px;" class="text-end">ACTIONS</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (count($followups) == 0): ?>
                                 <tr>
-                                    <td colspan="18" class="text-center text-muted py-5">
+                                    <td colspan="45" class="text-center text-muted py-5">
                                         <i class="fa-regular fa-calendar-check fs-1 mb-2 opacity-50"></i>
                                         <p class="mb-0 fw-semibold">No follow-ups found for this view.</p>
                                     </td>
@@ -518,8 +521,9 @@ if ($role === 'admin' || $role === 'sales_manager') {
                                     $lead_b = $fl['budget'] ?? '';
                                     $has_b_match = false;
                                     
-                                    $raw_st = trim((string)($fl['status'] ?? ''));
+                                    $raw_st = trim((string)(!empty($fl['status_1']) ? $fl['status_1'] : ($fl['status'] ?? '')));
                                     $curr_st = normalizeLeadStatus($raw_st);
+                                    $days_elapsed = max(0, (int)floor((time() - strtotime($fl['created_at'])) / 86400));
                                 ?>
                                 <tr class="<?php echo $is_overdue ? 'row-overdue' : ($is_today ? 'row-today' : ''); ?>">
                                     <!-- 1. # SN & DUE TAG -->
@@ -717,50 +721,18 @@ if ($role === 'admin' || $role === 'sales_manager') {
                                         <?php endif; ?>
                                     </td>
 
-                                    <!-- 13. UPCOMING_FOLLOW-UP -->
-                                    <td>
-                                        <?php if (!canUserEditLeadField('upcoming_follow_up', $user)): ?>
-                                            <input type="datetime-local" class="excel-cell-date disabled" value="<?php echo $upfu_val; ?>" disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;">
-                                        <?php else: ?>
-                                            <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $fl['id']; ?>" data-field="upcoming_follow_up" value="<?php echo $upfu_val; ?>" title="Schedule Next Follow-Up">
-                                        <?php endif; ?>
+                                    <!-- STAGES 2 TO 8 (STATUS-X DATE | STATUS-X | REMARK-X) -->
+                                    <?php echo renderLeadStageCellsHtml($fl, $user, $strict_statuses); ?>
+
+                                    <!-- DAYS -->
+                                    <td class="text-center text-nowrap">
+                                        <span class="badge <?php echo ($days_elapsed > 7) ? 'bg-danger-subtle text-danger border border-danger' : (($days_elapsed > 3) ? 'bg-warning-subtle text-warning border border-warning' : 'bg-light text-dark border'); ?> rounded-pill px-2 py-1 fw-bold" style="font-size: 11px;">
+                                            <?php echo $days_elapsed; ?> d
+                                        </span>
                                     </td>
 
-                                    <!-- 14. FOLLOWUP 1 -->
-                                    <td>
-                                        <?php if (!canUserEditLeadField('followup_1', $user)): ?>
-                                            <input type="datetime-local" class="excel-cell-date disabled" value="<?php echo $fu1_val; ?>" disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;">
-                                        <?php else: ?>
-                                            <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $fl['id']; ?>" data-field="followup_1" value="<?php echo $fu1_val; ?>">
-                                        <?php endif; ?>
-                                    </td>
-
-                                    <!-- 15. REMARK 2 -->
-                                    <td>
-                                        <?php if (!canUserEditLeadField('remark_2', $user)): ?>
-                                            <textarea class="excel-cell-input excel-cell-remark disabled" rows="2" placeholder="Stage 2 remark..." disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;"><?php echo htmlspecialchars($r2_val); ?></textarea>
-                                        <?php else: ?>
-                                            <textarea class="excel-cell-input excel-cell-remark" data-lead-id="<?php echo $fl['id']; ?>" data-field="remark_2" rows="2" placeholder="Stage 2 remark..." title="<?php echo htmlspecialchars($r2_val); ?>"><?php echo htmlspecialchars($r2_val); ?></textarea>
-                                        <?php endif; ?>
-                                    </td>
-
-                                    <!-- 16. FOLLOWUP 2 -->
-                                    <td>
-                                        <?php if (!canUserEditLeadField('followup_2', $user)): ?>
-                                            <input type="datetime-local" class="excel-cell-date disabled" value="<?php echo $fu2_val; ?>" disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;">
-                                        <?php else: ?>
-                                            <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $fl['id']; ?>" data-field="followup_2" value="<?php echo $fu2_val; ?>">
-                                        <?php endif; ?>
-                                    </td>
-
-                                    <!-- 17. REMARK-3 -->
-                                    <td>
-                                        <?php if (!canUserEditLeadField('remark_3', $user)): ?>
-                                            <textarea class="excel-cell-input excel-cell-remark disabled" rows="2" placeholder="Stage 3 remark..." disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;"><?php echo htmlspecialchars($r3_val); ?></textarea>
-                                        <?php else: ?>
-                                            <textarea class="excel-cell-input excel-cell-remark" data-lead-id="<?php echo $fl['id']; ?>" data-field="remark_3" rows="2" placeholder="Stage 3 remark..." title="<?php echo htmlspecialchars($r3_val); ?>"><?php echo htmlspecialchars($r3_val); ?></textarea>
-                                        <?php endif; ?>
-                                    </td>
+                                    <!-- DAYS TAKEN TO NOT INTERESTED -->
+                                    <?php echo renderDaysTakenToNiCellHtml($fl); ?>
 
                                     <!-- 18. ACTIONS -->
                                     <td class="text-end text-nowrap">

@@ -5,6 +5,10 @@ if (!isLoggedIn()) {
     redirect('login.php');
 }
 
+if (function_exists('ensureLeadColumnsSchema')) {
+    ensureLeadColumnsSchema($pdo);
+}
+
 $user = getUser();
 $user_id = !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : (int)($user['id'] ?? 0);
 $role = $_SESSION['user']['role'] ?? ($user['role'] ?? 'telecaller');
@@ -131,6 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action']) && $_POST['a
             $update_stmt = $pdo->prepare("
                 UPDATE leads 
                 SET status = ?, 
+                    status_1 = COALESCE(NULLIF(status_1, ''), ?),
                     salesperson_id = CASE WHEN ? IS NOT NULL THEN ? ELSE salesperson_id END, 
                     follow_up_at = ?, 
                     followup_date = ?,
@@ -162,7 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action']) && $_POST['a
             ");
             $is_stc_val = isSeniorTelecaller($user) ? 1 : 0;
             $update_stmt->execute([
-                $status, $sales_id, $sales_id, $follow_up_at, $follow_up_at, $follow_up_at, $priority,
+                $status, $status, $sales_id, $sales_id, $follow_up_at, $follow_up_at, $follow_up_at, $priority,
                 $site_visit_at, $site_visit_at,
                 $site_visit_at, $site_visit_at,
                 $site_visit_status, $site_visit_status,
@@ -175,6 +180,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action']) && $_POST['a
                 $dead_reason,
                 $lead_id, $user_id, $is_stc_val
             ]);
+
+            if (function_exists('syncLeadStageTracking')) {
+                syncLeadStageTracking($pdo, (int)$lead_id);
+            }
 
             // Construct activity note log for history
             $log_parts = ["Status updated to [$status]"];
@@ -981,7 +990,7 @@ $budget_list = getBudgetsList($pdo);
                                         <i class="fa-solid fa-map-pin me-0.5"></i>OS Sites
                                     </button>
                                 </th>
-                                <th style="min-width: 280px;" class="bg-maroon-subtle">REMARK 1</th>
+                                <th style="min-width: 280px;" class="bg-maroon-subtle">REMARK-1</th>
                                 <th style="min-width: 150px;" class="text-nowrap">
                                     SITE LOCATION
                                     <button type="button" class="btn btn-xs btn-outline-light ms-1 px-1.5 py-0.5 border-opacity-50 btn-open-site-locations-modal" title="Add / Manage Site Locations" style="font-size: 10px; border-radius: 4px; line-height: 1.2; vertical-align: middle;">
@@ -996,12 +1005,9 @@ $budget_list = getBudgetsList($pdo);
                                     </button>
                                     <?php endif; ?>
                                 </th>
-                                <th style="min-width: 150px;">UPCOMING_FOLLOW-UP</th>
-                                <th style="min-width: 150px;">FOLLOWUP 1</th>
-                                <th style="min-width: 280px;">REMARK 2</th>
-                                <th style="min-width: 150px;">FOLLOWUP 2</th>
-                                <th style="min-width: 280px;">REMARK-3</th>
+                                <?php echo renderLeadStageHeadersHtml(); ?>
                                 <th style="min-width: 75px;">DAYS</th>
+                                <th style="min-width: 155px;" title="Total days taken from lead creation until marked Not Interested (NI)">DAYS TAKEN TO NOT INTERESTED</th>
                                 <th style="min-width: 150px;">VISIT(EXPECTED VISIT DATE)</th>
                                 <th style="min-width: 150px;">VISIT DATE</th>
                                 <th style="min-width: 105px;">VISIT DONE</th>
@@ -1204,7 +1210,7 @@ $budget_list = getBudgetsList($pdo);
                                 <td>
                                     <?php
                                     $strict_statuses = getStrictLeadStatuses();
-                                    $raw_st = trim((string)($lead['status'] ?? ''));
+                                    $raw_st = trim((string)(!empty($lead['status_1']) ? $lead['status_1'] : ($lead['status'] ?? '')));
                                     $curr_st = normalizeLeadStatus($raw_st);
                                     ?>
                                     <?php if (!canUserEditLeadField('status', $user)): ?>
@@ -1300,50 +1306,8 @@ $budget_list = getBudgetsList($pdo);
                                     <?php endif; ?>
                                 </td>
 
-                                <!-- 11. UPCOMING_FOLLOW-UP -->
-                                <td>
-                                    <?php if (!canUserEditLeadField('upcoming_follow_up', $user)): ?>
-                                        <input type="datetime-local" class="excel-cell-date disabled" value="<?php echo $upfu_val; ?>" disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;" title="Read-only: Telecaller field">
-                                    <?php else: ?>
-                                        <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $lead['id']; ?>" data-field="upcoming_follow_up" value="<?php echo $upfu_val; ?>">
-                                    <?php endif; ?>
-                                </td>
-
-                                <!-- 12. FOLLOWUP 1 -->
-                                <td>
-                                    <?php if (!canUserEditLeadField('followup_1', $user)): ?>
-                                        <input type="datetime-local" class="excel-cell-date disabled" value="<?php echo $fu1_val; ?>" disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;" title="Read-only: Telecaller field">
-                                    <?php else: ?>
-                                        <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $lead['id']; ?>" data-field="followup_1" value="<?php echo $fu1_val; ?>">
-                                    <?php endif; ?>
-                                </td>
-
-                                <!-- 13. REMARK 2 -->
-                                <td>
-                                    <?php if (!canUserEditLeadField('remark_2', $user)): ?>
-                                        <textarea class="excel-cell-input excel-cell-remark disabled" rows="2" placeholder="Stage 2 remark..." disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;" title="Read-only: Telecaller field"><?php echo htmlspecialchars($lead['remark_2'] ?? ''); ?></textarea>
-                                    <?php else: ?>
-                                        <textarea class="excel-cell-input excel-cell-remark" data-lead-id="<?php echo $lead['id']; ?>" data-field="remark_2" rows="2" placeholder="Stage 2 remark..." title="<?php echo htmlspecialchars($lead['remark_2'] ?? ''); ?>"><?php echo htmlspecialchars($lead['remark_2'] ?? ''); ?></textarea>
-                                    <?php endif; ?>
-                                </td>
-
-                                <!-- 14. FOLLOWUP 2 -->
-                                <td>
-                                    <?php if (!canUserEditLeadField('followup_2', $user)): ?>
-                                        <input type="datetime-local" class="excel-cell-date disabled" value="<?php echo $fu2_val; ?>" disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;" title="Read-only: Telecaller field">
-                                    <?php else: ?>
-                                        <input type="datetime-local" class="excel-cell-date" data-lead-id="<?php echo $lead['id']; ?>" data-field="followup_2" value="<?php echo $fu2_val; ?>">
-                                    <?php endif; ?>
-                                </td>
-
-                                <!-- 15. REMARK-3 -->
-                                <td>
-                                    <?php if (!canUserEditLeadField('remark_3', $user)): ?>
-                                        <textarea class="excel-cell-input excel-cell-remark disabled" rows="2" placeholder="Stage 3 remark..." disabled readonly style="background-color: #f8fafc; cursor: not-allowed; color: #64748b;" title="Read-only: Telecaller field"><?php echo htmlspecialchars($lead['remark_3'] ?? ''); ?></textarea>
-                                    <?php else: ?>
-                                        <textarea class="excel-cell-input excel-cell-remark" data-lead-id="<?php echo $lead['id']; ?>" data-field="remark_3" rows="2" placeholder="Stage 3 remark..." title="<?php echo htmlspecialchars($lead['remark_3'] ?? ''); ?>"><?php echo htmlspecialchars($lead['remark_3'] ?? ''); ?></textarea>
-                                    <?php endif; ?>
-                                </td>
+                                <!-- STAGES 2 TO 8 (STATUS-X DATE | STATUS-X | REMARK-X) -->
+                                <?php echo renderLeadStageCellsHtml($lead, $user, $strict_statuses); ?>
 
                                 <!-- 16. DAYS -->
                                 <td class="text-center text-nowrap">
@@ -1351,6 +1315,9 @@ $budget_list = getBudgetsList($pdo);
                                         <?php echo $days_elapsed; ?> d
                                     </span>
                                 </td>
+
+                                <!-- 16B. DAYS TAKEN TO NOT INTERESTED -->
+                                <?php echo renderDaysTakenToNiCellHtml($lead); ?>
 
                                 <!-- 17. VISIT(EXPECTED VISIT DATE) -->
                                 <td>
@@ -1609,7 +1576,7 @@ $budget_list = getBudgetsList($pdo);
                             </tr>
                             <?php endforeach; ?>
                             <?php if(count($leads) == 0): ?>
-                            <tr><td colspan="27" class="text-center py-5 text-muted">No leads found matching your criteria.</td></tr>
+                            <tr><td colspan="55" class="text-center py-5 text-muted">No leads found matching your criteria.</td></tr>
                             <?php endif; ?>
                         </tbody>
                     </table>

@@ -1298,7 +1298,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (!empty($_POST['confirm_token']) ||
                 'OTH_CALL_DISCONNECTED': '#e11d48',
                 'OTH_INVALID_NUMBER': '#9f1239',
                 'OTH_OUT_OF_SERVICE': '#334155',
-                'OTH_CALL_FORWARDED': '#0891b2'
+                'OTH_OOS': '#334155',
+                'OTH_CALL_FORWARDED': '#0891b2',
+                'OS_API': '#475569',
+                'WARM_LEAD': '#d97706',
+                'OTH_DETAILS_SEND': '#2563eb'
             };
             return colorMap[s] || '#64748b';
         }

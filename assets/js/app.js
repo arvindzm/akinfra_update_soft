@@ -103,9 +103,13 @@ $(document).ready(function () {
         'OTH_CALL_DISCONNECTED': '#e11d48',
         'OTH_INVALID_NUMBER': '#9f1239',
         'OTH_OUT_OF_SERVICE': '#334155',
+        'OTH_OOS': '#334155',
         'OTH_CALL_FORWARDED': '#0891b2',
         'INT_VISIT_DONE': '#059669',
         'NI_FO': '#b45309',
+        'OS_API': '#475569',
+        'WARM_LEAD': '#d97706',
+        'OTH_DETAILS_SEND': '#2563eb',
         // Legacy fallbacks
         'Interested': '#16a34a',
         'Not Interested': '#dc2626',
@@ -212,24 +216,68 @@ $(document).ready(function () {
         }
     });
 
+    function updateNiDaysCell(row, niTracking) {
+        if (!row || !row.length || !niTracking) return;
+        var niCell = row.find('.ni-days-cell');
+        if (!niCell.length) return;
+        if (niTracking.is_ni) {
+            var d = (niTracking.days_taken !== undefined && niTracking.days_taken !== null) ? niTracking.days_taken : 0;
+            niCell.html('<span class="badge bg-danger-subtle text-danger border border-danger rounded-pill px-2 py-1 fw-bold" style="font-size: 11px;" title="Marked Not Interested (NI) after ' + d + ' day(s) from lead creation"><i class="fa-solid fa-ban me-1" style="font-size: 9px;"></i>' + d + ' d</span>');
+        } else {
+            niCell.html('<span class="text-muted small">--</span>');
+        }
+    }
+
     // Direct Inline Lead Status Dropdown Change Handler (Zero Popups - Instant AJAX Save)
     $(document).on('change', '.table-inline-status', function () {
         var selectEl = $(this);
+        var fieldName = selectEl.data('field') || 'status';
         var newStatus = selectEl.val();
         var prevStatus = selectEl.attr('data-current-status') || selectEl.data('current-status') || '';
         var leadId = selectEl.data('lead-id');
+        var row = selectEl.closest('tr');
 
-        // Check if user selected OS
+        // For Stage 2..8 status dropdowns, save directly via update_lead_cell.php
+        if (fieldName !== 'status' && fieldName !== 'status_1') {
+            selectEl.prop('disabled', true);
+            $.post('api/update_lead_cell.php', {
+                lead_id: leadId,
+                field_name: fieldName,
+                field_value: newStatus
+            }, function (res) {
+                selectEl.prop('disabled', false);
+                if (res && res.status === 'success') {
+                    updateDropdownColor(selectEl, newStatus);
+                    selectEl.data('current-status', newStatus);
+                    selectEl.attr('data-current-status', newStatus);
+                    if (res.ni_tracking) {
+                        updateNiDaysCell(row, res.ni_tracking);
+                    }
+                    showCrmToast(res.message || 'Status updated!', 'success');
+                } else {
+                    selectEl.val(prevStatus);
+                    updateDropdownColor(selectEl, prevStatus);
+                    showCrmToast((res && res.message) ? res.message : 'Error updating status', 'error');
+                }
+            }).fail(function (xhr) {
+                selectEl.prop('disabled', false);
+                selectEl.val(prevStatus);
+                updateDropdownColor(selectEl, prevStatus);
+                var errMsg = (xhr && xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Failed to update status. Please try again.';
+                showCrmToast(errMsg, 'error');
+            });
+            return;
+        }
+
+        // Check if user selected OS on Stage 1
         if (newStatus === 'OS') {
             if (typeof window.openOsDirectoryModal === 'function') {
-                var row = selectEl.closest('tr');
                 var currentVal = row.find('.os-subreason-badge span span').text().trim() || row.find('select[data-field="site_location"]').val() || '';
                 window.openOsDirectoryModal(leadId, selectEl, currentVal, prevStatus);
                 return;
             }
         } else {
             // Remove OS sub-reason badge if switching away from OS
-            var row = selectEl.closest('tr');
             row.find('.os-subreason-badge').remove();
         }
 
@@ -241,8 +289,11 @@ $(document).ready(function () {
                 selectEl.data('current-status', newStatus);
                 selectEl.attr('data-current-status', newStatus);
 
+                if (res.ni_tracking) {
+                    updateNiDaysCell(row, res.ni_tracking);
+                }
+
                 // Update Status Cell badge if present in the same table row
-                var row = selectEl.closest('tr');
                 var statusCell = row.find('.status-cell');
                 if (statusCell.length) {
                     var badge = statusCell.find('.status-badge-val');
@@ -350,8 +401,16 @@ $(document).ready(function () {
                 setTimeout(function () { tdCell.removeClass('cell-saved-glow'); }, 1200);
                 showCrmToast(res.message || 'Saved successfully!', 'success');
 
+                if (res.ni_tracking) {
+                    updateNiDaysCell(cellEl.closest('tr'), res.ni_tracking);
+                }
+
                 // If a follow-up date was updated, immediately update the Scheduled Time column & other inputs in that row
-                if (['upcoming_follow_up', 'followup_1', 'followup_2', 'followup_date'].indexOf(field) !== -1) {
+                if ([
+                    'upcoming_follow_up', 'followup_1', 'followup_2', 'followup_date',
+                    'status_2_date', 'status_3_date', 'status_4_date', 'status_5_date',
+                    'status_6_date', 'status_7_date', 'status_8_date'
+                ].indexOf(field) !== -1) {
                     var row = cellEl.closest('tr');
                     var timeEl = row.find('.scheduled-time-display');
                     if (timeEl.length && val) {

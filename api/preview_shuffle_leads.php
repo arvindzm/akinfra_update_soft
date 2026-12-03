@@ -127,10 +127,10 @@ try {
     if (!empty($statuses)) {
         $clean_statuses = [];
         $allowed_16 = [
-            'INT', 'NI', 'OS', 'OTH', 'OTH_NOT_PICK', 'OTH_BUSY', 
+            'INT', 'NI', 'OS', 'OS_API', 'WARM_LEAD', 'OTH_DETAILS_SEND', 'OTH', 'OTH_NOT_PICK', 'OTH_BUSY', 
             'OTH_SWITCH_OFF', 'OTH_NETWORK_ISSUE', 'OTH_CALL_BACK', 
             'OTH_INCOMING_OFF', 'OTH_CALL_DISCONNECTED', 'OTH_INVALID_NUMBER', 
-            'OTH_OUT_OF_SERVICE', 'OTH_CALL_FORWARDED', 'INT_VISIT_DONE', 'NI_FO'
+            'OTH_OUT_OF_SERVICE', 'OTH_OOS', 'OTH_CALL_FORWARDED', 'INT_VISIT_DONE', 'NI_FO'
         ];
         foreach ($statuses as $st) {
             $trimmed = trim($st);
